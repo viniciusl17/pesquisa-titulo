@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Base de Conhecimento - Financeiro</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <style>
+        /* Estilos personalizados sutis */
+        body {
+            background-color: #f3f4f6;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        .card-hover:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+        }
+        /* Cores baseadas nas imagens enviadas */
+        .border-analise { border-left: 5px solid #fbbf24; } /* Amarelo */
+        .border-mudanca { border-left: 5px solid #4ade80; } /* Verde */
+        .border-solicitacao { border-left: 5px solid #a78bfa; } /* Roxo */
+        .border-padrao { border-left: 5px solid #9ca3af; } /* Cinza */
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center py-10 px-4">
+
+    <div class="text-center mb-8 max-w-2xl w-full">
+        <h1 class="text-3xl font-bold text-gray-800 mb-2">
+            <i class="fa-solid fa-book-open text-blue-600 mr-2"></i> Guia de Tickets
+        </h1>
+        <p class="text-gray-500">Digite pelo menos 3 letras para filtrar as categorias.</p>
+    </div>
+
+    <div class="w-full max-w-2xl relative mb-10">
+        <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+            <i class="fa-solid fa-search text-gray-400"></i>
+        </div>
+        <input type="text" id="searchInput" 
+            class="block w-full pl-10 pr-3 py-4 border-none rounded-lg shadow-lg text-gray-700 focus:ring-2 focus:ring-blue-500 focus:outline-none text-lg transition-all" 
+            placeholder="Ex: estorno, boleto, ifood...">
+    </div>
+
+    <div id="resultsContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 gap-6 w-full max-w-5xl">
+        </div>
+
+    <div id="noResults" class="hidden text-center text-gray-500 mt-10">
+        <i class="fa-regular fa-face-frown text-4xl mb-2"></i>
+        <p>Nenhum resultado encontrado para sua busca.</p>
+    </div>
+
+    <script>
+        // --- BANCO DE DADOS (Extraído das imagens) ---
+        const database = [
+            // Imagem 1 e 3 - Análises
+            { title: "Análise - Assinatura", desc: "Casos em que precisa ser feita alguma análise, ajuste, troca, alteração, correção diretamente na assinatura do cliente.", type: "analise" },
+            { title: "Análise - Cobrança", desc: "Casos em que precisa ser feita alguma análise, ajuste, troca, alteração, correção diretamente na cobrança do cliente.", type: "analise" },
+            { title: "Análise - Dúvida", desc: "Quando o cliente ou o atendente tem dúvidas sobre algo relacionado ao financeiro do cliente.", type: "analise" },
+            { title: "Análise - Pagamento Duplicado", desc: "Quando o cliente por algum motivo pagou a mesma fatura duas vezes ou mais.", type: "analise" },
+            { title: "Análise - Estorno", desc: "Quando o cliente comprova que foi prometido estorno por algum funcionário da Anota aí ou iFood e precisa ser solicitada uma análise sem garantia.", type: "analise" },
+            { title: "Análise - Cliente iFood", desc: "Quando precisa enviar um cliente ifood para o financeiro verificar sobre cobrança, estorno ou à assinatura em si.", type: "analise" },
+            { title: "Análise - Addons", desc: "Casos em que precisa ser feita alguma análise e/ou ajuste na liberação/utilização do Addon ao cliente.", type: "analise" },
+            { title: "Análise - Comprovante", desc: "Quando o cliente envia um comprovante de pagamento para alguma tratativa específica no Ticket.", type: "analise" },
+            { title: "Análise - Virada de Fase", desc: "Quando o cliente contesta a virada de fase dos escalonados e é enviado ticket ao financeiro.", type: "analise" },
+            { title: "Análise - Desacordo", desc: "Quando o cliente informa que foi enganado ou ludibriado pelo vendedor ou houve desencontro de informações na venda.", type: "analise" },
+
+            // Imagem 2 - Mudanças e Título Temporário
+            { title: "Upsell - Financeiro", desc: "Quando há uma limitação que impeça o cliente de fazer upsell no minha conta e é enviado ticket ao financeiro.", type: "mudanca" },
+            { title: "Downsell - Financeiro", desc: "Quando o cliente quer fazer downsell (é criado ticket para o financeiro).", type: "mudanca" },
+            { title: "Solicitação - Boleto", desc: "Casos em que precisa ser encaminhado o boleto para os parceiros que não tem mais essa forma de pagamento disponível no painel.", type: "mudanca" },
+
+            // Imagem 4 - Solicitações
+            { title: "Solicitação - Churn Revertido", desc: "Casos em que o cliente pagou uma fatura que estava atrasada a mais de 20 dias e a automação não realizou automaticamente a reativação do cliente.", type: "solicitacao" },
+            { title: "Solicitação - Alteração de Vencimento", desc: "Quando o cliente solicita mudar a data do vencimento das faturas.", type: "solicitacao" },
+            { title: "Solicitação - Cancelamento Addon", desc: "Casos em que o cliente gostaria de realizar o cancelamento de algum módulo extra.", type: "solicitacao" },
+            { title: "Solicitação - Nota Fiscal", desc: "Título temporário. Casos de solicitação de nota fiscal no chat. Usar se a nota não estiver disponível no painel e for necessário enviar ao financeiro.", type: "solicitacao" }
+        ];
+
+        const searchInput = document.getElementById('searchInput');
+        const resultsContainer = document.getElementById('resultsContainer');
+        const noResults = document.getElementById('noResults');
+
+        // Função para normalizar texto (remover acentos para facilitar a busca)
+        function normalizeText(text) {
+            return text.normalize('NFD').replace(/[\u0300-\u036f]/g, "").toLowerCase();
+        }
+
+        // Função para obter a classe de borda baseada no tipo
+        function getBorderClass(type) {
+            if (type === 'analise') return 'border-analise';
+            if (type === 'mudanca') return 'border-mudanca';
+            if (type === 'solicitacao') return 'border-solicitacao';
+            return 'border-padrao';
+        }
+
+        // Função para obter o ícone baseado no tipo
+        function getIcon(type) {
+            if (type === 'analise') return '<i class="fa-solid fa-magnifying-glass text-yellow-500"></i>';
+            if (type === 'mudanca') return '<i class="fa-solid fa-arrow-right-arrow-left text-green-500"></i>';
+            if (type === 'solicitacao') return '<i class="fa-solid fa-clipboard-check text-purple-500"></i>';
+            return '<i class="fa-solid fa-circle text-gray-400"></i>';
+        }
+
+        // Função principal de renderização
+        function renderCards(filterText = '') {
+            resultsContainer.innerHTML = '';
+            
+            // Só filtra se tiver 3 ou mais caracteres
+            const shouldFilter = filterText.length >= 3;
+            const normalizedFilter = normalizeText(filterText);
+
+            const filteredData = database.filter(item => {
+                if (!shouldFilter) return true; // Mostra tudo se < 3 letras
+                
+                return normalizeText(item.title).includes(normalizedFilter) || 
+                       normalizeText(item.desc).includes(normalizedFilter);
+            });
+
+            if (filteredData.length === 0) {
+                noResults.classList.remove('hidden');
+            } else {
+                noResults.classList.add('hidden');
+                
+                filteredData.forEach(item => {
+                    const card = document.createElement('div');
+                    card.className = `bg-white p-6 rounded-lg shadow-sm transition duration-300 card-hover ${getBorderClass(item.type)}`;
+                    
+                    card.innerHTML = `
+                        <div class="flex items-center mb-3">
+                            <span class="mr-3 text-lg">${getIcon(item.type)}</span>
+                            <h3 class="font-bold text-gray-800 text-lg">${item.title}</h3>
+                        </div>
+                        <p class="text-gray-600 text-sm leading-relaxed">${item.desc}</p>
+                        <button onclick="copyText('${item.title}')" class="mt-4 text-xs text-blue-500 hover:text-blue-700 font-semibold flex items-center cursor-pointer">
+                            <i class="fa-regular fa-copy mr-1"></i> Copiar Título
+                        </button>
+                    `;
+                    resultsContainer.appendChild(card);
+                });
+            }
+        }
+
+        // Função de Copiar
+        function copyText(text) {
+            navigator.clipboard.writeText(text).then(() => {
+                // Feedback visual rápido poderia ser adicionado aqui
+                alert(`Copiado: "${text}"`);
+            });
+        }
+
+        // Event Listener para a pesquisa
+        searchInput.addEventListener('input', (e) => {
+            renderCards(e.target.value);
+        });
+
+        // Renderização inicial
+        renderCards();
+
+    </script>
+</body>
+</html>
